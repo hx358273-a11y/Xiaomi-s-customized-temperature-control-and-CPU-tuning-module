@@ -1,0 +1,84 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: build & publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src -> target
+      - uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27c
+          add-to-path: true
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Build
+        working-directory: src
+        run: cargo ndk -t arm64-v8a build --release --locked
+
+      - name: Check version
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^version=//p' module/module.prop)"
+          CODE="$(sed -n 's/^versionCode=//p' module/module.prop)"
+          if [ "$VERSION" != "${GITHUB_REF_NAME}" ]; then
+            echo "module.prop version ($VERSION) != tag (${GITHUB_REF_NAME})" >&2
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "CODE=$CODE" >> "$GITHUB_ENV"
+          echo "ZIP=HyperThermal_CoreTuner_${GITHUB_REF_NAME}.zip" >> "$GITHUB_ENV"
+
+      - name: Stage module
+        run: |
+          set -euo pipefail
+          STAGE=dist/module
+          mkdir -p "$STAGE/bin"
+          cp module/module.prop module/customize.sh module/post-fs-data.sh \
+             module/service.sh module/uninstall.sh "$STAGE"/
+          cp -R module/webroot "$STAGE/webroot"
+          cp src/target/aarch64-linux-android/release/hyper_tunerd "$STAGE/bin/hyper_tunerd"
+          chmod 0755 "$STAGE/bin/hyper_tunerd" "$STAGE"/*.sh
+          find "$STAGE/webroot" -type d -exec chmod 0755 {} \;
+          find "$STAGE/webroot" -type f -exec chmod 0644 {} \;
+
+      - name: Package zip
+        run: |
+          set -euo pipefail
+          (cd dist/module && zip -r "../${ZIP}" .)
+          SHA="$(sha256sum "dist/${ZIP}" | awk '{print $1}')"
+          echo "SHA=$SHA" >> "$GITHUB_ENV"
+          jq -n \
+            --arg version "$VERSION" \
+            --argjson code "$CODE" \
+            --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${ZIP}" \
+            --arg sha "$SHA" \
+            --arg changelog "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/CHANGELOG.md" \
+            '{version: $version, versionCode: $code, zipUrl: $url, sha256: $sha, changelog: $changelog}' \
+            > dist/update.json
+          cp CHANGELOG.md dist/CHANGELOG.md
+          cat dist/update.json
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create "${GITHUB_REF_NAME}" \
+            "dist/${ZIP}" dist/update.json dist/CHANGELOG.md \
+            --title "${GITHUB_REF_NAME}" \
+            --notes-file CHANGELOG.md

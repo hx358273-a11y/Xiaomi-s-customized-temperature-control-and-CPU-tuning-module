@@ -1,0 +1,15 @@
+# 交叉編譯設定（契約 §3.5）
+#
+# 主要目標：aarch64-unknown-linux-musl（靜態）。
+# 需要 aarch64-linux-musl-gcc（例如 Ubuntu 的 cross toolchain 或自建）。
+# CI 預設改用備案 aarch64-linux-android + Android NDK（見 .github/workflows），
+# cargo-ndk 會自行注入 NDK clang，這裡不硬編碼 NDK 路徑。
+
+[target.aarch64-unknown-linux-musl]
+linker = "aarch64-linux-musl-gcc"
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-linux-android]
+# 手動交叉編譯時可解除註解；cargo-ndk 會覆寫 linker。
+# linker = "aarch64-linux-android-clang"
+rustflags = ["-C", "link-arg=-Wl,--build-id=none"]
