@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.0.2 — 2026-12-13
+
+- 修正 KernelSU/SukiSU 安裝失敗（Failed to install module script）：`customize.sh` 不再 `set -e/-u`，避免嚴格模式污染被 source 的安裝器流程。
+- `module.prop` 作者改為 `zako~`。
+
 ## v2.0.1 — 2026-12-13
 
 - 修正 CPU 頁「已套用／預覽／套用」列：改為靜態列，不再跟著滾動浮在叢集卡上。
