@@ -1,7 +1,0 @@
-id=hyper_core_tuner
-name=HyperThermal & CoreTuner Pro
-version=v2.0.0
-versionCode=20000
-author=Your Name
-description=小米/HyperOS 溫控與 CPU 調教：三模式、曲線、熔斷保護、場景綁核、液態玻璃 WebUI。WebUI 作者資訊請填寫 webroot/about.json。
-updateJson=https://github.com/hx358273-a11y/Xiaomi-s-customized-temperature-control-and-CPU-tuning-module/releases/latest/download/update.json
