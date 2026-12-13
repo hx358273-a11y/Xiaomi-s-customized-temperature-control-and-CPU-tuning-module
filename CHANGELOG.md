@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.0.3 — 2026-12-13
+
+- 修正 WebUI 一直「載入中…」：`core.js` 改用 daemon 絕對路徑 `/data/adb/modules/hyper_core_tuner/bin/hyper_tunerd`（WebUI shell 的 PATH 不含模組 bin）。
+- 載入失敗時顯示「守護進程未運行」提示，而不是無聲卡住。
+
 ## v2.0.2 — 2026-12-13
 
 - 修正 KernelSU/SukiSU 安裝失敗（Failed to install module script）：`customize.sh` 不再 `set -e/-u`，避免嚴格模式污染被 source 的安裝器流程。

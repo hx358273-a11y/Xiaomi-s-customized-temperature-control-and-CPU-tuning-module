@@ -17,6 +17,8 @@
   HCT.i18n = HCT.i18n || {};
 
   var SCHEMA_VERSION = 2;
+  // WebUI 的 shell PATH 不含模組 bin，必須用絕對路徑（模組目錄由 paths 固定）。
+  var BIN = '/data/adb/modules/hyper_core_tuner/bin/hyper_tunerd';
   var LANG_KEY = 'hct.lang';
   var PAGE_KEY = 'hct.page';
   var HINT_KEY = 'hct.swipe_hint_seen';
@@ -250,21 +252,21 @@
     switch (cmd) {
       case 'status':
       case 'version':
-        return 'hyper_tunerd ' + cmd;
+        return BIN + ' ' + cmd;
       case 'probe':
-        return 'hyper_tunerd probe' + (a.deep ? ' --deep' : '');
+        return BIN + ' probe' + (a.deep ? ' --deep' : '');
       case 'apply-config':
-        return 'hyper_tunerd apply-config';
+        return BIN + ' apply-config';
       case 'set-temp-mode':
         if (!/^(stock|custom|bypass)$/.test(a.mode || '')) {
           throw new Error('bad mode');
         }
         return (
-          'hyper_tunerd set-temp-mode ' + shq(a.mode) + (a.ack ? ' --i-understand-the-risk' : '')
+          BIN + ' set-temp-mode ' + shq(a.mode) + (a.ack ? ' --i-understand-the-risk' : '')
         );
       case 'lock-cpu':
         return (
-          'hyper_tunerd lock-cpu ' +
+          BIN + ' lock-cpu ' +
           Number(a.policy) +
           ' ' +
           Number(a.min_khz) +
@@ -275,34 +277,34 @@
         );
       case 'lock-gpu':
         return (
-          'hyper_tunerd lock-gpu ' +
+          BIN + ' lock-gpu ' +
           Number(a.min_khz) +
           ' ' +
           Number(a.max_khz) +
           (a.governor ? ' ' + shq(a.governor) : '')
         );
       case 'set-core-online':
-        return 'hyper_tunerd set-core-online ' + Number(a.cpu) + ' ' + (a.online ? '1' : '0');
+        return BIN + ' set-core-online ' + Number(a.cpu) + ' ' + (a.online ? '1' : '0');
       case 'profile':
         if (a.sub === 'list') {
-          return 'hyper_tunerd profile list';
+          return BIN + ' profile list';
         }
         if (a.sub === 'get') {
-          return a.name ? 'hyper_tunerd profile get ' + shq(a.name) : 'hyper_tunerd profile get';
+          return a.name ? BIN + ' profile get ' + shq(a.name) : BIN + ' profile get';
         }
         if (a.sub === 'apply' && a.name) {
-          return 'hyper_tunerd profile apply ' + shq(a.name);
+          return BIN + ' profile apply ' + shq(a.name);
         }
         throw new Error('unsupported profile subcommand');
       case 'app-rule':
         if (a.sub === 'list') {
-          return 'hyper_tunerd app-rule list';
+          return BIN + ' app-rule list';
         }
         if (a.sub === 'delete' && isPkg(a.pkg)) {
-          return 'hyper_tunerd app-rule delete ' + shq(a.pkg);
+          return BIN + ' app-rule delete ' + shq(a.pkg);
         }
         if (a.sub === 'set' && (a.pkg === '*' || isPkg(a.pkg)) && a.rule) {
-          return 'hyper_tunerd app-rule set ' + shq(a.pkg) + ' ' + shq(JSON.stringify(a.rule));
+          return BIN + ' app-rule set ' + shq(a.pkg) + ' ' + shq(JSON.stringify(a.rule));
         }
         throw new Error('bad app-rule arguments');
       case 'thermal-curve': {
@@ -310,7 +312,7 @@
         if (!/^(cpu|gpu|battery)$/.test(target)) {
           throw new Error('bad curve target');
         }
-        var base = 'hyper_tunerd thermal-curve ' + (a.sub === 'set' ? 'set' : 'get') + ' ' + shq(target);
+        var base = BIN + ' thermal-curve ' + (a.sub === 'set' ? 'set' : 'get') + ' ' + shq(target);
         if (a.sub === 'set') {
           base += ' ' + shq(JSON.stringify(a.value || {}));
         }
@@ -318,18 +320,18 @@
       }
       case 'failsafe':
         return a.sub === 'set'
-          ? 'hyper_tunerd failsafe set ' + shq(a.tier || 'standard')
-          : 'hyper_tunerd failsafe get';
+          ? BIN + ' failsafe set ' + shq(a.tier || 'standard')
+          : BIN + ' failsafe get';
       case 'safe-mode':
-        return 'hyper_tunerd safe-mode ' + (a.sub === 'clear' ? 'clear' : 'get');
+        return BIN + ' safe-mode ' + (a.sub === 'clear' ? 'clear' : 'get');
       case 'reset-all':
-        return 'hyper_tunerd reset-all --force';
+        return BIN + ' reset-all --force';
       case 'log':
         if (a.sub === 'export') {
           if (!isAbsPath(a.dest)) {
             throw new Error('bad dest');
           }
-          var parts = ['hyper_tunerd log export --dest ' + shq(a.dest)];
+          var parts = [BIN + ' log export --dest ' + shq(a.dest)];
           if (a.hours) {
             parts.push('--hours ' + Number(a.hours));
           }
@@ -359,21 +361,21 @@
           }
           return parts.join(' ');
         }
-        return 'hyper_tunerd log tail --lines ' + clamp(Number(a.lines) || 200, 1, 5000);
+        return BIN + ' log tail --lines ' + clamp(Number(a.lines) || 200, 1, 5000);
       case 'fs-list':
         if (!isAbsPath(a.dir)) {
           throw new Error('bad dir');
         }
-        return 'hyper_tunerd fs-list --dir ' + shq(a.dir);
+        return BIN + ' fs-list --dir ' + shq(a.dir);
       case 'fs-mkdir':
         if (!isAbsPath(a.dir)) {
           throw new Error('bad dir');
         }
-        return 'hyper_tunerd fs-mkdir --dir ' + shq(a.dir);
+        return BIN + ' fs-mkdir --dir ' + shq(a.dir);
       case 'update':
         if (a.sub === 'download') {
           return (
-            'hyper_tunerd update download --url ' +
+            BIN + ' update download --url ' +
             shq(a.url || '') +
             ' --sha256 ' +
             shq(a.sha256 || '')
@@ -381,13 +383,13 @@
         }
         if (a.sub === 'install') {
           return (
-            'hyper_tunerd update install --zip ' +
+            BIN + ' update install --zip ' +
             shq(a.zip || '') +
             (a.version_code ? ' --version-code ' + Number(a.version_code) : '') +
             (a.allow_downgrade ? ' --allow-downgrade' : '')
           );
         }
-        return 'hyper_tunerd update status';
+        return BIN + ' update status';
       case 'apply-plan':
         // 用 stdin 管線避開「前端沒有檔案 API」的問題；JSON 以 shq 跳脫。
         return (
@@ -1444,6 +1446,9 @@
       return HCT.refreshProfile();
     }).then(function () {
       renderMiniStatus();
+      if (!state.profile) {
+        HCT.toast(HCT.t('err.daemon_down'), 'error');
+      }
       HCT.emit('ready');
       HCT.pages.render(state.page);
       HCT.pages.start(state.page);
