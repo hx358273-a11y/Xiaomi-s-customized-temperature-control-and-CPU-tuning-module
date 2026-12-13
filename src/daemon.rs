@@ -2539,10 +2539,11 @@ mod tests {
         assert_eq!(parse_version_code("v2.0.0"), Some(20_000));
         assert_eq!(parse_version_code("2.1.3"), Some(20_103));
         assert_eq!(parse_version_code("bad"), None);
-        assert!(rejects_downgrade(20_000, false));
-        assert!(rejects_downgrade(19_999, false));
-        assert!(!rejects_downgrade(20_001, false));
-        assert!(!rejects_downgrade(20_000, true));
+        let current = current_version_code();
+        assert!(rejects_downgrade(current, false));
+        assert!(rejects_downgrade(current.saturating_sub(1), false));
+        assert!(!rejects_downgrade(current.saturating_add(1), false));
+        assert!(!rejects_downgrade(current, true));
     }
 
     #[test]
