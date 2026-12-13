@@ -1,0 +1,11 @@
+# Rust 建置產物
+src/target/
+target/
+
+# 發佈產物與本機暫存
+*.zip
+update/*.zip
+exports/
+*.log
+
+dist/

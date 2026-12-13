@@ -1,0 +1,278 @@
+/* nav.css — 液態玻璃膠囊導航列（Phase C 第一批）
+ *
+ * 只負責導航列本身；頁面容器（.pager）與卡片樣式在 style.css。
+ * 效能約束（契約 §12.10）：
+ *  - 整個導航列只有「一個」backdrop-filter 圖層；
+ *  - 動畫只更新 transform / opacity / CSS 變數；
+ *  - 鏡片使用 will-change: transform。
+ */
+
+:root {
+  /* 內容區需要預留的底部空間（膠囊高度 + 安全區域 + 間距）。 */
+  --nav-reserve: 96px;
+  --nav-width: min(92vw, 420px);
+  --nav-height: 64px;
+  --nav-pad: 6px;
+  --nav-glass: rgba(255, 255, 255, 0.08);
+  --nav-border: rgba(255, 255, 255, 0.18);
+  --nav-highlight: rgba(255, 255, 255, 0.35);
+  --nav-text: rgba(255, 255, 255, 0.62);
+  --nav-text-active: #ffffff;
+  --nav-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.glass-nav {
+  position: fixed;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom, 12px));
+  transform: translateX(-50%);
+  width: var(--nav-width);
+  height: var(--nav-height);
+  padding: var(--nav-pad);
+  box-sizing: border-box;
+  border-radius: 999px;
+  z-index: 60;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  background: var(--nav-glass);
+  border: 1px solid var(--nav-border);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  box-shadow:
+    0 18px 40px rgba(0, 0, 0, 0.38),
+    0 2px 8px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 var(--nav-highlight);
+  transition:
+    transform 320ms var(--nav-ease),
+    opacity 240ms linear;
+}
+
+/* 上緣漸層邊光：用 mask 做「只有邊框」的漸層，不額外佔用 backdrop-filter。 */
+.glass-nav::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    150deg,
+    rgba(255, 255, 255, 0.55),
+    rgba(255, 255, 255, 0.08) 34%,
+    rgba(255, 255, 255, 0.02) 62%,
+    rgba(255, 255, 255, 0.22)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* 導航列在頂部時的位置（設定頁可切換）。 */
+.glass-nav[data-pos='top'] {
+  top: max(12px, env(safe-area-inset-top, 12px));
+  bottom: auto;
+}
+
+.nav-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+/* ── 液態鏡片 ───────────────────────────────────────────── */
+.lens {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--lens-w, 25%);
+  height: 100%;
+  border-radius: 999px;
+  pointer-events: none;
+  will-change: transform;
+  transform-origin: 50% 50%;
+  background:
+    radial-gradient(120% 160% at 30% 0%, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.12) 42%, rgba(255, 255, 255, 0.05) 72%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.08));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.12),
+    0 6px 18px rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+/* 鏡片的彩色邊緣折射感（純 CSS，不啟用 SVG 濾鏡以避免相容性問題）。 */
+.lens::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  background: linear-gradient(
+    120deg,
+    rgba(120, 200, 255, 0.18),
+    rgba(180, 140, 255, 0.12) 42%,
+    rgba(255, 170, 220, 0.10) 68%,
+    rgba(255, 255, 255, 0) 88%
+  );
+  mix-blend-mode: screen;
+  opacity: 0.9;
+}
+
+/* 按住時整體提亮（縮放由 JS 依速度一起算，避免 transform 衝突）。 */
+.glass-nav.pressed .lens {
+  filter: brightness(1.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    0 10px 26px rgba(0, 0, 0, 0.35);
+}
+
+/* ── 標籤層 ─────────────────────────────────────────────── */
+.labels,
+.labels-active {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-items: stretch;
+}
+
+.labels {
+  z-index: 1;
+  color: var(--nav-text);
+}
+
+/* 高亮層只在鏡片範圍內顯示（clip-path 由 JS 的 --lens-x/--lens-w 驅動）。 */
+.labels-active {
+  z-index: 2;
+  pointer-events: none;
+  color: var(--nav-text-active);
+  text-shadow: 0 0 14px rgba(255, 255, 255, 0.55);
+  clip-path: inset(
+    0 calc(100% - var(--lens-x, 0px) - var(--lens-w, 25%)) 0 var(--lens-x, 0px) round 999px
+  );
+}
+
+.tab {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+  padding: 4px 2px;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.tab:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline-offset: -4px;
+  border-radius: 999px;
+}
+
+.nav-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+}
+
+.nav-icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.nav-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.92;
+}
+
+/* 英文/簡中標籤較長：略縮字級，避免溢出格寬。 */
+.nav-label[data-lang='en'],
+html[lang='en'] .nav-label {
+  font-size: 9.5px;
+  letter-spacing: 0.01em;
+}
+
+html[lang='zh-Hans'] .nav-label {
+  font-size: 10px;
+}
+
+/* ── 降級：關閉液態玻璃 ─────────────────────────────────── */
+html.no-glass .glass-nav,
+html.reduce-effects .glass-nav {
+  background: rgba(16, 20, 28, 0.92);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html.no-glass .lens,
+html.reduce-effects .lens {
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+html.no-glass .lens::after,
+html.reduce-effects .lens::after {
+  display: none;
+}
+
+html.no-glass .glass-nav::before,
+html.reduce-effects .glass-nav::before {
+  opacity: 0.4;
+}
+
+/* ── 減少動態 ───────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .glass-nav {
+    transition: none;
+  }
+
+  .lens {
+    transition: none;
+  }
+}
+
+/* 極窄螢幕（< 340px）：縮小膠囊與字級，仍維持 44px 觸控高度。 */
+@media (max-width: 340px) {
+  :root {
+    --nav-width: 94vw;
+    --nav-height: 60px;
+  }
+
+  .nav-label {
+    font-size: 9px;
+  }
+
+  .nav-icon {
+    width: 20px;
+    height: 20px;
+  }
+}
