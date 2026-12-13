@@ -59,8 +59,11 @@ jobs:
       - name: Package zip
         run: |
           set -euo pipefail
-          (cd dist/module && zip -r "../${ZIP}" .)
-          SHA="$(sha256sum "dist/${ZIP}" | awk '{print $1}')"
+          ARCHIVE="$GITHUB_WORKSPACE/dist/${ZIP}"
+          (cd dist/module && zip -r "$ARCHIVE" .)
+          test -f "$ARCHIVE"
+          ls -lh "$ARCHIVE"
+          SHA="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
           echo "SHA=$SHA" >> "$GITHUB_ENV"
           jq -n \
             --arg version "$VERSION" \
