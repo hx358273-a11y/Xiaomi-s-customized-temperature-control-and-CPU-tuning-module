@@ -1160,9 +1160,8 @@ html.reduce-effects .meter-fill {
 }
 
 .apply-bar {
-  position: sticky;
-  bottom: 0;
-  z-index: 5;
+  /* 靜態列：跟著頁面內容，不覆蓋上方卡片（原本 sticky 會浮在內容上）。 */
+  position: static;
   display: flex;
   align-items: center;
   gap: 8px;

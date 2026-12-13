@@ -1,7 +1,9 @@
 {
-  "author_name": "",
-  "contact": "",
-  "project_url": "",
-  "description": "",
-  "credits": []
+  "author_name": "zako~",
+  "contact": "https://github.com/hx358273-a11y",
+  "project_url": "https://github.com/hx358273-a11y/Xiaomi-s-customized-temperature-control-and-CPU-tuning-module",
+  "description": "一個愛搞機的國三生。一個成熟的開發者永遠不會放棄他的作品",
+  "credits": [
+    "Liquid Glass 視覺靈感：Kyant0 / AndroidLiquidGlass（https://github.com/Kyant0/AndroidLiquidGlass）"
+  ]
 }

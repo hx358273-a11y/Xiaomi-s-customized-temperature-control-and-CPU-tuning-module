@@ -64,7 +64,7 @@
 
 ### 版本規則
 
-`versionCode = major * 10000 + minor * 100 + patch`，例如 `v2.0.0` → `20000`。
+`versionCode = major * 10000 + minor * 100 + patch`，例如 `v2.0.1` → `20001`。
 `module.prop` 的 `version`、Git 標籤、Release 的 `update.json` 三者必須一致；不一致時 release job 會失敗。
 
 ## 首次推送（GitHub）
@@ -73,12 +73,12 @@
 cd HyperThermal_CoreTuner
 git init
 git add .
-git commit -m "HyperThermal & CoreTuner Pro v2.0.0"
+git commit -m "HyperThermal & CoreTuner Pro v2.0.1"
 git branch -M main
 git remote add origin git@github.com:<你的帳號>/<你的倉庫>.git
 git push -u origin main
-git tag v2.0.0
-git push origin v2.0.0
+git tag v2.0.1
+git push origin v2.0.1
 ```
 
 - 推送 `main` 後先看 **Actions → build** 是否全綠。
