@@ -61,77 +61,6 @@ pub fn request_shutdown() {
     SHUTDOWN.store(true, Ordering::SeqCst);
 }
 
-/// 目前模組 `module.prop` 的 description 值。
-fn read_module_description(text: &str) -> Option<String> {
-    text.lines()
-        .find_map(|line| line.strip_prefix("description="))
-        .map(str::to_string)
-}
-
-fn module_prop_path() -> String {
-    format!("{}/module.prop", config::paths::MODULE_DIR)
-}
-
-/// 原始（不含即時溫度）的 description；第一次啟動時存到資料目錄。
-fn load_base_description(fs: &dyn Fs) -> String {
-    let saved = format!("{}/config/module_description.txt", paths::DATA_DIR);
-    if let Ok(text) = fs.read_to_string(&saved) {
-        let trimmed = text.trim();
-        if !trimmed.is_empty() {
-            return trimmed.to_string();
-        }
-    }
-    let prop = fs.read_to_string(&module_prop_path()).unwrap_or_default();
-    let base = read_module_description(&prop)
-        .map(|value| {
-            // 若是舊版即時溫度字串，取「｜」之後的原始描述。
-            value
-                .split_once('｜')
-                .map(|(_, rest)| rest.trim().to_string())
-                .unwrap_or_else(|| value.trim().to_string())
-        })
-        .unwrap_or_default();
-    let _ = fs.write(&saved, base.as_bytes());
-    base
-}
-
-/// 原子寫回 description（保留其他欄位與換行）；`None` 表示不更新。
-fn write_module_description(fs: &dyn Fs, description: Option<&str>) {
-    let Some(description) = description else {
-        return;
-    };
-    let path = module_prop_path();
-    let Ok(text) = fs.read_to_string(&path) else {
-        return;
-    };
-    if read_module_description(&text).as_deref() == Some(description) {
-        return;
-    }
-    let mut out = String::with_capacity(text.len() + description.len());
-    let mut replaced = false;
-    for line in text.split_inclusive('\n') {
-        if line.starts_with("description=") {
-            out.push_str("description=");
-            out.push_str(description);
-            if line.ends_with('\n') {
-                out.push('\n');
-            }
-            replaced = true;
-        } else {
-            out.push_str(line);
-        }
-    }
-    if !replaced {
-        if !out.ends_with('\n') && !out.is_empty() {
-            out.push('\n');
-        }
-        out.push_str("description=");
-        out.push_str(description);
-        out.push('\n');
-    }
-    let _ = fs.write(&path, out.as_bytes());
-}
-
 /// 把 CPU 清單轉成 u64 bitset（僅供 snapshot 記錄；CPU < 64）。
 fn mask_from_cpus(cpus: &[u32]) -> String {
     let mut mask = 0u64;
@@ -194,7 +123,6 @@ pub struct Daemon {
     applied_pkg: Option<String>,
     affinity_active: Option<String>,
     last_affinity_scan: u64,
-    base_description: String,
     shutdown_requested: bool,
 }
 
@@ -256,7 +184,6 @@ impl Daemon {
             &Telemetry::default(),
         )
         .unwrap_or_default();
-        let base_description = load_base_description(fs.as_ref());
         Ok(Self {
             fs,
             props,
@@ -286,7 +213,6 @@ impl Daemon {
             applied_pkg: None,
             affinity_active: None,
             last_affinity_scan: 0,
-            base_description,
             shutdown_requested: false,
         })
     }
@@ -405,7 +331,6 @@ impl Daemon {
         }
         if self.tick % 10 == 0 {
             self.apply_control(now);
-            self.update_module_prop_description();
         }
         if self.tick % 100 == 0 {
             let _ = self.events.save(self.fs.as_ref());
@@ -837,39 +762,8 @@ impl Daemon {
         Ok(report)
     }
 
-    /// 每秒把 CPU/GPU/電池溫度寫進模組的 `module.prop` description。
-    fn update_module_prop_description(&mut self) {
-        let cpu = self
-            .telemetry
-            .max_temp_in(&["cpu_little", "cpu_mid", "cpu_big", "cpu_prime", "dsu"])
-            .map(|value| format!("{value:.1}°C"))
-            .unwrap_or_else(|| "—".to_string());
-        let gpu = self
-            .telemetry
-            .max_temp_in(&["gpu"])
-            .map(|value| format!("{value:.1}°C"))
-            .unwrap_or_else(|| "—".to_string());
-        let battery = self
-            .telemetry
-            .max_temp_in(&["battery"])
-            .map(|value| format!("{value:.1}°C"))
-            .unwrap_or_else(|| "—".to_string());
-        let mut description = format!("CPU溫度：{cpu}  GPU溫度：{gpu} 電池溫度：{battery}");
-        if !self.base_description.is_empty() {
-            description.push_str(" ｜ ");
-            description.push_str(&self.base_description);
-        }
-        write_module_description(self.fs.as_ref(), Some(&description));
-    }
-
-    fn restore_module_prop_description(&mut self) {
-        let base = self.base_description.clone();
-        write_module_description(self.fs.as_ref(), Some(&base));
-    }
-
     fn shutdown(&mut self) {
         let _ = self.logger.info("daemon", "shutdown：還原所有變更");
-        self.restore_module_prop_description();
         if let Err(err) = self.reset_all() {
             let _ = self.logger.error("daemon", &err.message);
         }
@@ -2807,22 +2701,6 @@ mod tests {
     fn affinity_mask_hex_roundtrip() {
         let text = mask_from_cpus(&[0, 2, 4]);
         assert_eq!(u64::from_str_radix(&text, 16).ok(), Some(0b10101));
-    }
-
-    #[test]
-    fn module_description_rewrites_only_description() {
-        let fs = MemoryFs::new();
-        let _ = fs.mkdir_all("/data/adb/modules/hyper_core_tuner", 0o755);
-        let path = "/data/adb/modules/hyper_core_tuner/module.prop";
-        let _ = fs.write(
-            path,
-            b"id=hyper_core_tuner\nname=Test\ndescription=hello\nversion=v1\n",
-        );
-        write_module_description(&fs, Some("CPU溫度：41.2°C ｜ hello"));
-        let text = fs.read_to_string(path).unwrap_or_default();
-        assert!(text.contains("description=CPU溫度：41.2°C ｜ hello\n"));
-        assert!(text.contains("id=hyper_core_tuner\n"));
-        assert!(text.contains("version=v1\n"));
     }
 
     #[test]
