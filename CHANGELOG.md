@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.0.4 — 2026-12-15
+
+- 修正「檢查更新」在 WebUI 顯示 Failed to fetch：新增後端 `update check`（curl/wget 在 daemon 工作執行緒讀取 update.json），前端優先走後端，失敗才退回 WebView fetch。
+- `module.prop` 描述移除「WebUI 作者資訊請填寫 webroot/about.json」提示。
+- 更新檢查回傳 version／versionCode／zipUrl／sha256／update_available，可直接觸發下載與安裝。
+
 ## v2.0.3 — 2026-12-13
 
 - 修正 WebUI 一直「載入中…」：`core.js` 改用 daemon 絕對路徑 `/data/adb/modules/hyper_core_tuner/bin/hyper_tunerd`（WebUI shell 的 PATH 不含模組 bin）。

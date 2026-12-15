@@ -373,6 +373,9 @@
         }
         return BIN + ' fs-mkdir --dir ' + shq(a.dir);
       case 'update':
+        if (a.sub === 'check') {
+          return BIN + ' update check';
+        }
         if (a.sub === 'download') {
           return (
             BIN + ' update download --url ' +

@@ -167,7 +167,10 @@ pub fn is_known_command(cmd: &str) -> bool {
 pub fn is_long_task(request: &Request) -> bool {
     match request.cmd.as_str() {
         "log" => request.args.get("sub").and_then(Value::as_str) == Some("export"),
-        "update" => request.args.get("sub").and_then(Value::as_str) == Some("download"),
+        "update" => matches!(
+            request.args.get("sub").and_then(Value::as_str),
+            Some("download") | Some("check")
+        ),
         "probe" => request
             .args
             .get("deep")

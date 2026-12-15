@@ -593,13 +593,14 @@
     if (refs.update && refs.update.statusText) {
       refs.update.statusText.textContent = HCT.t('common.loading');
     }
-    return fetchJson(UPDATE_JSON, 10000)
+    // 先走 daemon（curl/wget，可在 WebView 無網路權限時工作）；失敗才退回 fetch。
+    return HCT.call('update', { sub: 'check' }, { timeoutMs: 25000 })
+      .catch(function () {
+        return fetchJson(UPDATE_JSON, 10000);
+      })
       .then(function (data) {
         updateInfo = data || null;
         var remoteCode = Number(data && data.versionCode) || 0;
-        if (data && data.last_check_ms !== undefined) {
-          /* 後端 update.json 不含此欄位；保留相容性。 */
-        }
         if (refs.update) {
           refs.update.lastCheck.textContent = HCT.fmt.ago(Date.now());
         }

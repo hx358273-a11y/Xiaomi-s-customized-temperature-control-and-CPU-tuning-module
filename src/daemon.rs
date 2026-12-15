@@ -277,15 +277,23 @@ impl Daemon {
             }
         };
         // 下載可能長達 200 秒：移到工作執行緒，避免主迴圈錯過熔斷取樣（契約 D2）。
-        let is_download = request.cmd == "update"
-            && request.args.get("sub").and_then(Value::as_str) == Some("download");
-        if is_download {
+        let update_sub = request.args.get("sub").and_then(Value::as_str);
+        let is_worker =
+            request.cmd == "update" && matches!(update_sub, Some("download") | Some("check"));
+        if is_worker {
             let fs = Arc::clone(&self.fs);
             let worker_request = request.clone();
             let spawned = std::thread::Builder::new()
-                .name("hct-download".to_string())
+                .name("hct-update".to_string())
                 .spawn(move || {
-                    let response = match download_update(fs.as_ref(), &worker_request.args) {
+                    let result = if worker_request.args.get("sub").and_then(Value::as_str)
+                        == Some("check")
+                    {
+                        check_update()
+                    } else {
+                        download_update(fs.as_ref(), &worker_request.args)
+                    };
+                    let response = match result {
                         Ok(data) => Response::success(data),
                         Err(err) => Response::failure(&err),
                     };
@@ -1806,6 +1814,7 @@ impl Daemon {
                 }))
             }
             "download" => download_update(self.fs.as_ref(), &request.args),
+            "check" => check_update(),
             "install" => {
                 let zip = arg_str(&request.args, "zip")?;
                 validate::abs_path(&zip)?;
@@ -2234,6 +2243,126 @@ fn zip_version_code(path: &str) -> Option<u64> {
         .and_then(|value| value.trim().parse::<u64>().ok())
 }
 
+/// 取得 GitHub 上最新的 update.json（使用者觸發；在工作執行緒執行）。
+fn check_update() -> Result<Value> {
+    let url = format!(
+        "https://github.com/{}/{}/releases/latest/download/update.json",
+        validate::UPDATE_REPO_OWNER,
+        validate::UPDATE_REPO_NAME
+    );
+    let text = fetch_url_text(&url, 15)?;
+    let manifest: Value = serde_json::from_str(&text).map_err(|err| {
+        Error::new(
+            ErrorCode::DownloadFailed,
+            format!("update.json 格式錯誤：{err}"),
+        )
+    })?;
+    let code = manifest
+        .get("versionCode")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| Error::new(ErrorCode::DownloadFailed, "update.json 缺少 versionCode"))?;
+    let current = current_version_code();
+    Ok(json!({
+        "version": manifest.get("version").and_then(Value::as_str).unwrap_or(""),
+        "versionCode": code,
+        "zipUrl": manifest.get("zipUrl").and_then(Value::as_str).unwrap_or(""),
+        "sha256": manifest.get("sha256").and_then(Value::as_str).unwrap_or(""),
+        "changelog": manifest.get("changelog").and_then(Value::as_str).unwrap_or(""),
+        "current_version_code": current,
+        "update_available": code > current,
+        "checked_ms": now_ms(),
+    }))
+}
+
+const CURL_CANDIDATES: [&str; 4] = [
+    "curl",
+    "/data/adb/ksu/bin/curl",
+    "/data/adb/magisk/curl",
+    "/data/adb/ap/bin/curl",
+];
+const WGET_CANDIDATES: [&str; 4] = [
+    "wget",
+    "/data/adb/ksu/bin/wget",
+    "/data/adb/magisk/wget",
+    "/data/adb/ap/bin/wget",
+];
+const BUSYBOX_CANDIDATES: [&str; 4] = [
+    "busybox",
+    "/data/adb/ksu/bin/busybox",
+    "/data/adb/magisk/busybox",
+    "/data/adb/ap/bin/busybox",
+];
+
+fn first_tool(candidates: &[&str]) -> Option<String> {
+    candidates
+        .iter()
+        .find(|name| command_exists(name))
+        .map(|name| (*name).to_string())
+}
+
+/// 以 curl / wget 取得小型文字檔（僅 https）。
+fn fetch_url_text(url: &str, max_time_s: u64) -> Result<String> {
+    if let Some(curl) = first_tool(&CURL_CANDIDATES) {
+        let output = std::process::Command::new(&curl)
+            .args([
+                "-fsSL",
+                "--proto",
+                "=https",
+                "--max-time",
+                &max_time_s.to_string(),
+                url,
+            ])
+            .output()
+            .map_err(|err| Error::io(ErrorCode::DownloadFailed, &err, &curl))?;
+        if !output.status.success() {
+            return Err(Error::new(
+                ErrorCode::DownloadFailed,
+                format!(
+                    "{curl} 讀取 update.json 失敗：{}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ),
+            ));
+        }
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    if let Some(wget) = first_tool(&WGET_CANDIDATES) {
+        let output = std::process::Command::new(&wget)
+            .args(["-qO-", url])
+            .output()
+            .map_err(|err| Error::io(ErrorCode::DownloadFailed, &err, &wget))?;
+        if output.status.success() {
+            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        }
+        return Err(Error::new(
+            ErrorCode::DownloadFailed,
+            format!(
+                "{wget} 讀取 update.json 失敗：{}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
+    }
+    if let Some(busybox) = first_tool(&BUSYBOX_CANDIDATES) {
+        let output = std::process::Command::new(&busybox)
+            .args(["wget", "-qO-", url])
+            .output()
+            .map_err(|err| Error::io(ErrorCode::DownloadFailed, &err, &busybox))?;
+        if output.status.success() {
+            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        }
+        return Err(Error::new(
+            ErrorCode::DownloadFailed,
+            format!(
+                "{busybox} wget 讀取 update.json 失敗：{}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
+    }
+    Err(Error::new(
+        ErrorCode::DownloadFailed,
+        "找不到 curl、wget 或 busybox，無法檢查更新",
+    ))
+}
+
 /// 下載並校驗更新 zip（可在工作執行緒執行，不觸碰 daemon 狀態）。
 fn download_update(fs: &dyn Fs, args: &Value) -> Result<Value> {
     let url = arg_str(args, "url")?;
@@ -2343,8 +2472,8 @@ fn command_exists(bin: &str) -> bool {
 
 /// 使用 curl（優先）或 wget 下載。
 fn download_to(target: &str, url: &str) -> Result<()> {
-    if command_exists("curl") {
-        let output = std::process::Command::new("curl")
+    if let Some(curl) = first_tool(&CURL_CANDIDATES) {
+        let output = std::process::Command::new(&curl)
             .args([
                 "-fL",
                 "--proto",
@@ -2356,31 +2485,53 @@ fn download_to(target: &str, url: &str) -> Result<()> {
                 url,
             ])
             .output()
-            .map_err(|err| Error::io(ErrorCode::DownloadFailed, &err, "curl"))?;
+            .map_err(|err| Error::io(ErrorCode::DownloadFailed, &err, &curl))?;
         if output.status.success() {
             return Ok(());
         }
         return Err(Error::new(
             ErrorCode::DownloadFailed,
             format!(
-                "curl 下載失敗：{}",
+                "{curl} 下載失敗：{}",
                 String::from_utf8_lossy(&output.stderr).trim()
             ),
         ));
     }
-    let output = std::process::Command::new("wget")
-        .args(["--https-only", "-O", target, url])
-        .output()
-        .map_err(|err| Error::io(ErrorCode::DownloadFailed, &err, "wget"))?;
-    if output.status.success() {
-        return Ok(());
+    if let Some(wget) = first_tool(&WGET_CANDIDATES) {
+        let output = std::process::Command::new(&wget)
+            .args(["--https-only", "-O", target, url])
+            .output()
+            .map_err(|err| Error::io(ErrorCode::DownloadFailed, &err, &wget))?;
+        if output.status.success() {
+            return Ok(());
+        }
+        return Err(Error::new(
+            ErrorCode::DownloadFailed,
+            format!(
+                "{wget} 下載失敗：{}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
+    }
+    if let Some(busybox) = first_tool(&BUSYBOX_CANDIDATES) {
+        let output = std::process::Command::new(&busybox)
+            .args(["wget", "-O", target, url])
+            .output()
+            .map_err(|err| Error::io(ErrorCode::DownloadFailed, &err, &busybox))?;
+        if output.status.success() {
+            return Ok(());
+        }
+        return Err(Error::new(
+            ErrorCode::DownloadFailed,
+            format!(
+                "{busybox} wget 下載失敗：{}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
     }
     Err(Error::new(
         ErrorCode::DownloadFailed,
-        format!(
-            "wget 下載失敗：{}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ),
+        "找不到 curl、wget 或 busybox，無法下載更新",
     ))
 }
 

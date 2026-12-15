@@ -88,6 +88,7 @@ fn execute(args: Vec<String>) -> Result<i32> {
     let timeout = match (cmd.as_str(), args_value.get("sub").and_then(Value::as_str)) {
         ("log", Some("export")) => 120_000,
         ("update", Some("download")) => 200_000,
+        ("update", Some("check")) => 30_000,
         ("probe", _) => 20_000,
         _ => timeout_ms,
     };
@@ -154,7 +155,7 @@ fn print_help() {
              ：app-rule list|set <pkg> <json|@file>|delete <pkg>\n\
          日誌：log tail [--lines N]、log export --dest <絕對路徑> [--hours 1|6|24] [--overwrite] [--mkdir]\n\
          檔案：fs-list --dir <絕對路徑>、fs-mkdir --dir <絕對路徑>\n\
-         更新：update status|download --url <https> --sha256 <hex>|install --zip <path>\n\
+         更新：update status|check|download --url <https> --sha256 <hex>|install --zip <path>\n\
          救援：reset-all [--force]、safe-mode get|clear、dry-run <寫入指令>\n",
         env!("CARGO_PKG_VERSION")
     );
@@ -392,6 +393,7 @@ fn to_request(command: &str, tokens: &Tokens) -> Result<(String, Value)> {
             let sub = tokens.require_pos(0, "status|download|install")?;
             match sub.as_str() {
                 "status" => json!({"sub": "status"}),
+                "check" => json!({"sub": "check"}),
                 "download" => json!({
                     "sub": "download",
                     "url": tokens.value("url").unwrap_or_default(),
