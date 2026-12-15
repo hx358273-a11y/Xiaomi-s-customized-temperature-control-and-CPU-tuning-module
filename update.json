@@ -1,7 +1,7 @@
 {
-  "version": "v2.0.4",
-  "versionCode": 20004,
-  "zipUrl": "https://github.com/hx358273-a11y/Xiaomi-s-customized-temperature-control-and-CPU-tuning-module/releases/download/v2.0.4/HyperThermal_CoreTuner_v2.0.4.zip",
+  "version": "v2.0.5",
+  "versionCode": 20005,
+  "zipUrl": "https://github.com/hx358273-a11y/Xiaomi-s-customized-temperature-control-and-CPU-tuning-module/releases/download/v2.0.5/HyperThermal_CoreTuner_v2.0.5.zip",
   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "changelog": "https://github.com/hx358273-a11y/Xiaomi-s-customized-temperature-control-and-CPU-tuning-module/releases/latest/download/CHANGELOG.md"
 }

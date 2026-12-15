@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.0.5 — 2026-12-15
+
+- 模組管理器即時溫度：daemon 每秒把 CPU／GPU／電池實際溫度寫入 `module.prop` 的 `description`（格式：`CPU溫度：xx.x°C  GPU溫度：xx.x°C 電池溫度：xx.x°C ｜ 原描述`）。
+- 原始描述保存在 `/data/adb/hyper_core_tuner/config/module_description.txt`；關閉 daemon 時還原。
+- 升版至 20005。
+
 ## v2.0.4 — 2026-12-15
 
 - 修正「檢查更新」在 WebUI 顯示 Failed to fetch：新增後端 `update check`（curl/wget 在 daemon 工作執行緒讀取 update.json），前端優先走後端，失敗才退回 WebView fetch。
