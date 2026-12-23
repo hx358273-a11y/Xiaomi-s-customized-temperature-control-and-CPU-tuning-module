@@ -9,9 +9,10 @@
 //! 長任務（`log export`、`update download`、`fs-*`）在 B5b 的 CLI/worker 實作；
 //! 本檔先提供短指令與所有控制路徑，讓 daemon 可以獨立跑起來。
 
+use std::collections::BTreeSet;
 use std::fs::OpenOptions;
 use std::os::fd::AsRawFd;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -41,14 +42,18 @@ use crate::util::{Error, ErrorCode, Result};
 
 /// SIGTERM/SIGINT 的退出旗標。
 static SHUTDOWN: AtomicBool = AtomicBool::new(false);
+/// 收到哪個終止訊號（0 表示不是訊號觸發）。
+static SIGNAL_RECEIVED: AtomicI32 = AtomicI32::new(0);
 
-extern "C" fn on_signal(_signal: libc::c_int) {
+extern "C" fn on_signal(signal: libc::c_int) {
+    SIGNAL_RECEIVED.store(signal, Ordering::SeqCst);
     SHUTDOWN.store(true, Ordering::SeqCst);
 }
 
 /// 安裝訊號處理（SIGTERM / SIGINT）。
 pub fn install_signal_handlers() {
     SHUTDOWN.store(false, Ordering::SeqCst);
+    SIGNAL_RECEIVED.store(0, Ordering::SeqCst);
     // SAFETY: 訊號處理器只寫入 atomic，async-signal-safe。
     unsafe {
         libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
@@ -123,6 +128,7 @@ pub struct Daemon {
     applied_pkg: Option<String>,
     affinity_active: Option<String>,
     last_affinity_scan: u64,
+    anti_warned: BTreeSet<String>,
     shutdown_requested: bool,
 }
 
@@ -213,6 +219,7 @@ impl Daemon {
             applied_pkg: None,
             affinity_active: None,
             last_affinity_scan: 0,
+            anti_warned: BTreeSet::new(),
             shutdown_requested: false,
         })
     }
@@ -220,6 +227,9 @@ impl Daemon {
     /// 主迴圈。
     pub fn run(&mut self) -> Result<()> {
         install_signal_handlers();
+        if self.listener.is_some() {
+            self.protect_process();
+        }
         let _ = self.logger.info(
             "daemon",
             &format!(
@@ -228,6 +238,12 @@ impl Daemon {
                 self.dry_run
             ),
         );
+        if self.mode == ThermalMode::Stock && self.profile.antioverride.layer1.enabled {
+            let _ = self.logger.info(
+                "anti",
+                "目前處於 stock 模式，已降低 antioverride 警告頻率（每節點僅首次不一致與進入 backoff 時提示）",
+            );
+        }
         while !SHUTDOWN.load(Ordering::Relaxed) && !self.shutdown_requested {
             self.poll_ipc();
             self.tick();
@@ -235,8 +251,54 @@ impl Daemon {
                 break;
             }
         }
+        let signal = SIGNAL_RECEIVED.load(Ordering::Relaxed);
+        if signal != 0 {
+            let _ = self.logger.info(
+                "daemon",
+                &format!("daemon received signal {signal}, exiting"),
+            );
+        }
         self.shutdown();
         Ok(())
+    }
+
+    /// 防殺：提高 OOM 優先級並移到 top-app cgroup（全部容錯，失敗只記 debug）。
+    fn protect_process(&mut self) {
+        let oom_path = "/proc/self/oom_score_adj";
+        match std::fs::write(oom_path, b"-1000\n") {
+            Ok(()) => {
+                let _ = self
+                    .logger
+                    .info("daemon", "已設定 oom_score_adj=-1000（避免 LMKD 誤殺）");
+            }
+            Err(err) => {
+                let _ = self
+                    .logger
+                    .debug("daemon", &format!("無法設定 oom_score_adj：{err}"));
+            }
+        }
+        let pid = format!("{}\n", std::process::id());
+        for path in [
+            "/dev/cpuset/top-app/cgroup.procs",
+            "/dev/stune/top-app/cgroup.procs",
+            "/sys/fs/cgroup/top-app/cgroup.procs",
+        ] {
+            if !std::path::Path::new(path).exists() {
+                continue;
+            }
+            match std::fs::write(path, pid.as_bytes()) {
+                Ok(()) => {
+                    let _ = self
+                        .logger
+                        .info("daemon", &format!("已加入 cgroup：{path}"));
+                }
+                Err(err) => {
+                    let _ = self
+                        .logger
+                        .debug("daemon", &format!("無法加入 cgroup {path}：{err}"));
+                }
+            }
+        }
     }
 
     fn poll_ipc(&mut self) {
@@ -704,19 +766,46 @@ impl Daemon {
         let ops = self
             .anti
             .scan(self.fs.as_ref(), &self.profile.antioverride, now);
+        // 進入 backoff 的節點：清掉「已警告」狀態，冷卻結束後第一次不一致仍會提示。
+        for path in self.anti.backoff_paths(now) {
+            self.anti_warned.remove(&path);
+        }
         for op in ops {
             let _ = self.logger.debug(
                 "anti",
                 &format!("回寫 {}：{} → {}", op.path, op.current, op.desired),
             );
-            if let Err(err) = crate::util::sysfs::write_node(
+            match crate::util::sysfs::write_node(
                 self.fs.as_ref(),
                 &mut self.snapshot,
                 &op.path,
                 &op.desired,
                 crate::util::sysfs::WriteOptions::default(),
             ) {
-                let _ = self.logger.warn("anti", &err.message);
+                Ok(_) => {
+                    self.anti_warned.remove(&op.path);
+                }
+                Err(err) => {
+                    if err.message.contains("寫入後讀回值不一致") {
+                        // 連續失敗只在第一次與 backoff 時輸出 WARN；其餘降到 debug。
+                        if self.anti_warned.insert(op.path.clone()) {
+                            let _ = self.logger.warn(
+                                "anti",
+                                &format!(
+                                    "{}（首次；累計 {} 次不一致，後續同節點警告靜音）",
+                                    err.message,
+                                    self.anti.total_hits()
+                                ),
+                            );
+                        } else {
+                            let _ = self
+                                .logger
+                                .debug("anti", &format!("{}（已抑制）", err.message));
+                        }
+                    } else {
+                        let _ = self.logger.warn("anti", &err.message);
+                    }
+                }
             }
         }
         for note in self.anti.drain_notes() {

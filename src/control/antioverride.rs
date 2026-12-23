@@ -162,6 +162,15 @@ impl AntiOverride {
             .any(|node| node.backoff_until_ms > now_ms)
     }
 
+    /// 目前正在退避的節點路徑（含冷卻中的）。
+    pub fn backoff_paths(&self, now_ms: u64) -> Vec<String> {
+        self.locked
+            .values()
+            .filter(|node| node.backoff_until_ms > now_ms)
+            .map(|node| node.path.clone())
+            .collect()
+    }
+
     /// 取出並清空診斷訊息。
     pub fn drain_notes(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notes)
@@ -401,5 +410,17 @@ mod tests {
         let mut disabled = cfg.clone();
         disabled.layer3.enabled = false;
         assert!(!layer3_ready(&disabled, "/vendor/etc/thermal-engine.conf"));
+    }
+
+    #[test]
+    fn backoff_paths_lists_only_active_nodes() {
+        let mut anti = AntiOverride::new();
+        let path = "/sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq";
+        assert!(anti.lock(path, "100").is_ok());
+        if let Some(node) = anti.locked.get_mut(path) {
+            node.backoff_until_ms = 1_000;
+        }
+        assert_eq!(anti.backoff_paths(500), vec![path.to_string()]);
+        assert!(anti.backoff_paths(1_500).is_empty());
     }
 }

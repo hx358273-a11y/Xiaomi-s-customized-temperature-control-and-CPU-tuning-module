@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.0.7 — 2026-12-23
+
+- 防殺：啟動時寫入 `/proc/self/oom_score_adj=-1000`，並嘗試加入 `top-app` cpuset/stune/cgroup；失敗只記 debug，不影響主流程。
+- 反覆寫日誌節流：讀回不一致只在「首次」與「進入 backoff」時 WARN，其餘降為 debug；backoff 結束後重新計算首次。
+- 啟動時若為 stock 模式且 anti L1 開啟，INFO 提示一次已降低警告頻率。
+- SIGTERM／SIGINT 正常退出時寫入 INFO `daemon received signal N, exiting`，可與 SIGKILL 區分。
+- 測試增至 198。
+
 ## v2.0.6 — 2026-12-15
 
 - **回退 v2.0.5 的即時溫度描述功能**：每秒改寫 `module.prop` 會讓管理器重載模組、daemon 被中斷，造成 WebUI 顯示「守護進程未運行」與溫度空白。
