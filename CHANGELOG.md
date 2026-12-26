@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.0.8 — 2026-12-26
+
+- WebUI 新增「強制重啟守護進程」：設定頁按鈕＋頂部「守護進程未運行／安全模式中」警示列按鈕。
+- 重啟流程：`pkill -9 -x hyper_tunerd`／`killall` → 清 `run/` 的 pid/sock/lock → 清 `safe_mode`、`boot_guard` → `service.sh --now` 立即啟動（跳過開機等待與 20 秒延遲），前端顯示「正在重啟守護進程...」約 2 秒後刷新 status/profile。
+- `service.sh`：PID 必須通過 `/proc/<pid>/comm` 或 `cmdline` 含 `hyper_tunerd` 才視為存活；殘留 PID 自動清除後正常啟動，不再誤判「已在運行」導致 daemon 起不來、boot_guard 累積。
+- `service.sh --now`：跳過 boot_completed 等待與 20 秒 sleep，並清除 safe_mode／boot_guard。
+- 版本碼 20008。
+
 ## v2.0.7 — 2026-12-23
 
 - 防殺：啟動時寫入 `/proc/self/oom_score_adj=-1000`，並嘗試加入 `top-app` cpuset/stune/cgroup；失敗只記 debug，不影響主流程。

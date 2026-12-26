@@ -1354,12 +1354,148 @@
   };
 
   // ── 頂部狀態膠囊 ─────────────────────────────────────────
+  // ── 強制重啟守護進程 ─────────────────────────────────────
+  var DAEMON_RESTART_COMMAND =
+    '(' +
+    'pkill -9 -x hyper_tunerd 2>/dev/null || killall -9 hyper_tunerd 2>/dev/null || true; ' +
+    'sleep 1; ' +
+    'rm -f /data/adb/hyper_core_tuner/run/tunerd.pid ' +
+    '/data/adb/hyper_core_tuner/run/tunerd.sock ' +
+    '/data/adb/hyper_core_tuner/run/tunerd.lock; ' +
+    'rm -f /data/adb/hyper_core_tuner/state/safe_mode ' +
+    '/data/adb/hyper_core_tuner/state/boot_guard; ' +
+    '/data/adb/modules/hyper_core_tuner/service.sh --now; ' +
+    ') >/dev/null 2>&1; true';
+
+  /** 執行原始 shell（root），回傳 {ok, errno, stdout, stderr}。 */
+  HCT.sh = function (command, timeoutMs) {
+    if (state.mock) {
+      return new Promise(function (resolve) {
+        global.setTimeout(function () {
+          resolve({ ok: true, errno: 0, stdout: '', stderr: '' });
+        }, 300);
+      });
+    }
+    var ksu = global.ksu;
+    if (!ksu || typeof ksu.exec !== 'function') {
+      return Promise.resolve({
+        ok: false,
+        errno: -1,
+        stderr: HCT.t('err.daemon_down')
+      });
+    }
+    var callbackName = '__hct_sh_' + (++callbackSeq) + '_' + Date.now().toString(36);
+    return new Promise(function (resolve) {
+      var settled = false;
+      var timer = global.setTimeout(function () {
+        finish({ ok: false, errno: -1, stderr: HCT.t('err.timeout') });
+      }, timeoutMs || 20000);
+      function finish(value) {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        global.clearTimeout(timer);
+        try {
+          delete global[callbackName];
+        } catch (error) {
+          global[callbackName] = undefined;
+        }
+        resolve(value);
+      }
+      global[callbackName] = function (errno, stdout, stderr) {
+        finish({
+          ok: Number(errno) === 0,
+          errno: Number(errno),
+          stdout: String(stdout == null ? '' : stdout),
+          stderr: String(stderr == null ? '' : stderr)
+        });
+      };
+      try {
+        ksu.exec(command, '{}', callbackName);
+      } catch (error) {
+        finish({ ok: false, errno: -1, stderr: String(error && error.message) });
+      }
+    });
+  };
+
+  /** 強制重啟 daemon，等約 2 秒後重新抓 status/profile。 */
+  HCT.restartDaemon = function () {
+    return HCT.busy('restart-daemon', function () {
+      return HCT.sh(DAEMON_RESTART_COMMAND, 25000)
+        .then(function (result) {
+          if (!result.ok) {
+            throw new Error(result.stderr || HCT.t('err.daemon_down'));
+          }
+          return new Promise(function (resolve) {
+            global.setTimeout(resolve, 1600);
+          });
+        })
+        .then(function () {
+          return HCT.refreshStatus();
+        })
+        .then(function () {
+          return HCT.refreshProfile();
+        })
+        .then(function () {
+          if (state.connected) {
+            HCT.toast(HCT.t('common.success'), 'success');
+          } else {
+            HCT.toast(HCT.t('err.daemon_down'), 'error');
+          }
+          HCT.emit('daemon-restarted');
+          return state.status;
+        });
+    });
+  };
+
+  /** 給按鈕用的包裝：切換「正在重啟守護進程...」並防連點。 */
+  HCT.restartDaemonUI = function (button) {
+    if (!button || button.disabled) {
+      return Promise.resolve();
+    }
+    var original = button.textContent;
+    button.disabled = true;
+    button.textContent = HCT.t('p4.restarting');
+    return HCT.restartDaemon()
+      .catch(function (error) {
+        HCT.toast((error && error.message) || HCT.t('err.daemon_down'), 'error');
+      })
+      .then(function () {
+        button.disabled = false;
+        button.textContent = original;
+      });
+  };
+
   function renderMiniStatus() {
     var status = state.status;
     var modeNode = document.getElementById('mini-mode');
     var failsafeNode = document.getElementById('mini-failsafe');
     var safeNode = document.getElementById('mini-safe');
     var connNode = document.getElementById('conn-badge');
+    var banner = document.getElementById('daemon-banner');
+    var bannerText = document.getElementById('daemon-banner-text');
+    var bannerButton = document.getElementById('daemon-banner-restart');
+    var safe = !!(status && status.daemon && status.daemon.mode_safe_boot);
+    var bannerShow = !state.connected || safe;
+    if (banner) {
+      banner.hidden = !bannerShow;
+      document.body.classList.toggle('has-daemon-banner', bannerShow);
+      if (bannerShow) {
+        if (bannerText) {
+          bannerText.textContent = HCT.t(safe ? 'err.safe_mode' : 'err.daemon_down');
+        }
+        if (bannerButton) {
+          if (state.busy['restart-daemon']) {
+            bannerButton.textContent = HCT.t('p4.restarting');
+            bannerButton.disabled = true;
+          } else {
+            bannerButton.textContent = HCT.t('p4.restart_daemon');
+            bannerButton.disabled = false;
+          }
+        }
+      }
+    }
     if (!status) {
       return;
     }
@@ -1398,6 +1534,13 @@
         badge.hidden = false;
         badge.textContent = HCT.t('sim.badge');
       }
+    }
+
+    var bannerRestart = document.getElementById('daemon-banner-restart');
+    if (bannerRestart) {
+      bannerRestart.addEventListener('click', function () {
+        HCT.restartDaemonUI(bannerRestart);
+      });
     }
 
     state.page = clamp(Number(prefs.get(PAGE_KEY, '0')) || 0, 0, 3);

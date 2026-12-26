@@ -1,6 +1,6 @@
 [package]
 name = "hyper_tunerd"
-version = "2.0.7"
+version = "2.0.8"
 edition = "2021"
 rust-version = "1.77"
 description = "HyperThermal & CoreTuner Pro 後端守護進程與 CLI"

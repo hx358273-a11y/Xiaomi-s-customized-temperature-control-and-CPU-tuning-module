@@ -391,6 +391,25 @@
     return card;
   }
 
+  // ── 守護進程 ─────────────────────────────────────────────
+  function buildDaemonCard() {
+    var card = el('article', 'card');
+    var head = el('div', 'card-head');
+    var title = el('h3', 'card-title');
+    title.textContent = HCT.t('p4.daemon');
+    head.appendChild(title);
+    card.appendChild(head);
+
+    var button = el('button', 'btn btn-primary btn-block');
+    button.type = 'button';
+    button.textContent = HCT.t('p4.restart_daemon');
+    button.addEventListener('click', function () {
+      HCT.restartDaemonUI(button);
+    });
+    card.appendChild(button);
+    return card;
+  }
+
   // ── 日誌 ─────────────────────────────────────────────────
   function viewLogs() {
     HCT.busy('p4-logs', function () {
@@ -889,6 +908,7 @@
     refs = { about: null, update: null };
     root.appendChild(buildAboutCard());
     root.appendChild(buildAppearanceCard());
+    root.appendChild(buildDaemonCard());
     root.appendChild(buildLogsCard());
     root.appendChild(buildUpdateCard());
     root.appendChild(buildDangerCard());

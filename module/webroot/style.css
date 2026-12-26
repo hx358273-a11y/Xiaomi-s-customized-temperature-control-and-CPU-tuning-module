@@ -1580,3 +1580,42 @@ html.reduce-effects .meter-fill {
   flex: 1;
   max-width: none;
 }
+
+/* ── 守護進程警示列（強制重啟）──────────────────────────── */
+.daemon-banner {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  top: calc(env(safe-area-inset-top, 0px) + 78px);
+  z-index: 51;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 93, 108, 0.5);
+  background: rgba(38, 8, 12, 0.94);
+  color: #ffd7db;
+  font-size: 12.5px;
+  box-shadow: var(--shadow-md);
+}
+
+.daemon-banner .btn {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+
+body.has-daemon-banner .page {
+  padding-top: calc(var(--topbar-h) + 78px + env(safe-area-inset-top, 0px));
+}
+
+body.nav-top .daemon-banner {
+  top: calc(env(safe-area-inset-top, 0px) + 154px);
+}
+
+body.nav-top.has-daemon-banner .page {
+  padding-top: calc(var(--topbar-h) + 154px + env(safe-area-inset-top, 0px));
+}
